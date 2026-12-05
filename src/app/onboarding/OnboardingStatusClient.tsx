@@ -242,6 +242,12 @@ export default function OnboardingStatusClient({ step }: { step: Step }) {
                   Review readiness
                 </Link>
               )}
+              {!isConnections && ready.restaurantSaved && ready.locationsEntered && (
+                <Link href="/billing"
+                  className="rounded-xl bg-white px-5 py-3 text-sm font-semibold text-black">
+                  Continue to trial &amp; billing
+                </Link>
+              )}
               <button type="button" onClick={() => setRevision(n => n + 1)}
                 className="rounded-xl border border-white/20 px-5 py-3 text-sm text-white">
                 Refresh status
