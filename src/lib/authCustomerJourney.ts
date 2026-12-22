@@ -18,6 +18,20 @@ export function authDestination(value: unknown, fallback = DEFAULT_AUTH_DESTINAT
   } catch { return fallback; }
 }
 
+export async function completeCallbackExchange(
+  exchange: () => Promise<{
+    data: { session: unknown; user: unknown } | null;
+    error: unknown;
+  }>,
+): Promise<boolean> {
+  try {
+    const { data, error } = await exchange();
+    return !error && !!data?.session && !!data.user;
+  } catch {
+    return false;
+  }
+}
+
 export function defaultOwnerDestination(profile: {
   plan?: string | null; is_pro?: boolean | null;
   stripe_subscription_status?: string | null; stripe_trial_used_at?: string | null;

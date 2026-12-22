@@ -77,6 +77,7 @@ export async function middleware(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
+        response.headers.set("Cache-Control", "private, no-store");
         // IMPORTANT:
         // 1) set cookies on the response so browser persists them
         // 2) also set on request cookies so subsequent reads in this same middleware run see them
@@ -111,6 +112,7 @@ export async function middleware(request: NextRequest) {
   if (pathname === "/login") {
     const target = authDestination(request.nextUrl.searchParams.get("redirect"));
     const next = NextResponse.redirect(new URL(target, request.url));
+    next.headers.set("Cache-Control", "private, no-store");
     response.cookies.getAll().forEach(cookie => next.cookies.set(cookie));
     return next;
   }

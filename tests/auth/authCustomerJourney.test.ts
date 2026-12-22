@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { authDestination, defaultOwnerDestination, readEmailAction, completeEmailAction, validNewPassword, authErrorMessage } from "../../src/lib/authCustomerJourney";
+import { authDestination, completeCallbackExchange, defaultOwnerDestination, readEmailAction, completeEmailAction, validNewPassword, authErrorMessage } from "../../src/lib/authCustomerJourney";
 
 async function run() {
   for (const value of [undefined, null, "/", "//evil.example", "/\\evil.example", "/\t/evil.example", "https://evil.example", "/login", "/auth/confirm", "/a/../login"]) assert.equal(authDestination(value), "/auth/continue");
@@ -11,6 +11,13 @@ async function run() {
   assert.equal(defaultOwnerDestination({stripe_subscription_status:"canceled"}, false), "/billing");
   assert.equal(defaultOwnerDestination({stripe_trial_used_at:"2026-01-01"}, false), "/billing");
   assert.equal(defaultOwnerDestination({plan:"pro"}, true), "/billing");
+  const user = { id: "fixture" };
+  const session = { user };
+  assert.equal(await completeCallbackExchange(async () => ({ data: { user, session }, error: null })), true);
+  assert.equal(await completeCallbackExchange(async () => ({ data: { user, session: null }, error: null })), false);
+  assert.equal(await completeCallbackExchange(async () => ({ data: { user: null, session }, error: null })), false);
+  assert.equal(await completeCallbackExchange(async () => ({ data: null, error: new Error("declined") })), false);
+  assert.equal(await completeCallbackExchange(async () => { throw new Error("offline"); }), false);
   const token = "pkce_" + "a".repeat(56);
   const signup = readEmailAction(new URLSearchParams({type:"signup",token_hash:token}))!;
   const recovery = readEmailAction(new URLSearchParams({type:"recovery",token_hash:token}))!;
@@ -48,6 +55,21 @@ async function run() {
   console.log("PASS: Authentication routing, token purpose, password validation, recovery sequencing and generic error policy.");
   // Actual route GET and invalid POST exercise the Next.js response without calling Supabase.
   const { NextRequest } = await import("next/server");
+  const { GET: callbackGet } = await import("../../src/app/auth/callback/route");
+  for (const query of ["", "?recovery=1&code=ignored"]) {
+    const response = await callbackGet(new NextRequest("https://app.example.invalid/auth/callback" + query));
+    const target = new URL(response.headers.get("location")!);
+    assert.equal(response.status, 307);
+    assert.equal(target.origin, "https://app.example.invalid");
+    assert.equal(target.pathname, "/login");
+    assert.equal(target.searchParams.get("auth_error"), "callback");
+    assert.equal(target.searchParams.get("mode"), query ? "recover" : null);
+    assert.equal(target.searchParams.has("code"), false);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(response.headers.has("set-cookie"), false);
+  }
+  console.log("PASS: Callback exchange failures and private redirects without provider requests.");
   const { GET, POST } = await import("../../src/app/auth/confirm/route");
   const endpoint = "https://turntableai.net/auth/confirm";
   const screen = await GET(new NextRequest(`${endpoint}?type=signup&token_hash=${token}`));
