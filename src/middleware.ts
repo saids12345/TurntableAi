@@ -95,13 +95,21 @@ export async function middleware(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
+  // A redirect replaces the response that received any refreshed or expired cookies.
+  function redirectWithSession(target: URL | NextRequest["nextUrl"]) {
+    const redirect = NextResponse.redirect(target);
+    redirect.headers.set("Cache-Control", "private, no-store");
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+    return redirect;
+  }
+
   // 1) If not signed in, block protected routes
   if (!user) {
     if (isPublicPath(pathname)) return response;
 
     // features + billing require login
     if (isToolPath(pathname) || pathname.startsWith("/billing")) {
-      return NextResponse.redirect(buildLoginRedirectUrl(request));
+      return redirectWithSession(buildLoginRedirectUrl(request));
     }
 
     // default: allow other pages if you want them public
@@ -111,10 +119,7 @@ export async function middleware(request: NextRequest) {
   // 2) Signed in: preserve safe explicit destinations; otherwise resolve owner setup.
   if (pathname === "/login") {
     const target = authDestination(request.nextUrl.searchParams.get("redirect"));
-    const next = NextResponse.redirect(new URL(target, request.url));
-    next.headers.set("Cache-Control", "private, no-store");
-    response.cookies.getAll().forEach(cookie => next.cookies.set(cookie));
-    return next;
+    return redirectWithSession(new URL(target, request.url));
   }
 
   // 3) For feature pages, enforce paywall.
@@ -129,7 +134,7 @@ export async function middleware(request: NextRequest) {
 
     // If profile missing or query failed, be safe: send to billing
     if (error || !profile) {
-      return NextResponse.redirect(buildBillingRedirectUrl(request));
+      return redirectWithSession(buildBillingRedirectUrl(request));
     }
 
     const unlocked = hasProAccess({
@@ -139,7 +144,7 @@ export async function middleware(request: NextRequest) {
     });
 
     if (!unlocked) {
-      return NextResponse.redirect(buildBillingRedirectUrl(request));
+      return redirectWithSession(buildBillingRedirectUrl(request));
     }
   }
 
