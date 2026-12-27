@@ -2,6 +2,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { hasProAccess } from "@/lib/plans";
+import { authDestination } from "@/lib/authCustomerJourney";
 
 const PUBLIC_PATHS = [
   "/", // homepage
@@ -76,6 +77,7 @@ export async function middleware(request: NextRequest) {
         return request.cookies.getAll();
       },
       setAll(cookiesToSet) {
+        response.headers.set("Cache-Control", "private, no-store");
         // IMPORTANT:
         // 1) set cookies on the response so browser persists them
         // 2) also set on request cookies so subsequent reads in this same middleware run see them
@@ -93,26 +95,31 @@ export async function middleware(request: NextRequest) {
 
   const pathname = request.nextUrl.pathname;
 
+  // A redirect replaces the response that received any refreshed or expired cookies.
+  function redirectWithSession(target: URL | NextRequest["nextUrl"]) {
+    const redirect = NextResponse.redirect(target);
+    redirect.headers.set("Cache-Control", "private, no-store");
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+    return redirect;
+  }
+
   // 1) If not signed in, block protected routes
   if (!user) {
     if (isPublicPath(pathname)) return response;
 
     // features + billing require login
     if (isToolPath(pathname) || pathname.startsWith("/billing")) {
-      return NextResponse.redirect(buildLoginRedirectUrl(request));
+      return redirectWithSession(buildLoginRedirectUrl(request));
     }
 
     // default: allow other pages if you want them public
     return response;
   }
 
-  // 2) Signed in:
-  //    - If user hits /login, send them to billing (billing will decide next step)
-  if (pathname.startsWith("/login")) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/billing";
-    url.search = "";
-    return NextResponse.redirect(url);
+  // 2) Signed in: preserve safe explicit destinations; otherwise resolve owner setup.
+  if (pathname === "/login") {
+    const target = authDestination(request.nextUrl.searchParams.get("redirect"));
+    return redirectWithSession(new URL(target, request.url));
   }
 
   // 3) For feature pages, enforce paywall.
@@ -127,7 +134,7 @@ export async function middleware(request: NextRequest) {
 
     // If profile missing or query failed, be safe: send to billing
     if (error || !profile) {
-      return NextResponse.redirect(buildBillingRedirectUrl(request));
+      return redirectWithSession(buildBillingRedirectUrl(request));
     }
 
     const unlocked = hasProAccess({
@@ -137,7 +144,7 @@ export async function middleware(request: NextRequest) {
     });
 
     if (!unlocked) {
-      return NextResponse.redirect(buildBillingRedirectUrl(request));
+      return redirectWithSession(buildBillingRedirectUrl(request));
     }
   }
 
