@@ -2,7 +2,7 @@
 import BillingClient from "./BillingClient";
 import { getSupabaseServerClient } from "@/lib/supabaseServer";
 import { hasProAccess } from "@/lib/plans";
-import { sanitizeInternalPath } from "@/lib/safeInternalPath";
+import { billingReturnPath, type BillingQuery } from "@/lib/billingReturnPath";
 
 export const dynamic = "force-dynamic";
 
@@ -10,15 +10,11 @@ export const dynamic = "force-dynamic";
 export default async function BillingPage({
   searchParams,
 }: {
-  searchParams?: Record<string, string | string[] | undefined>;
+  searchParams: Promise<BillingQuery>;
 }) {
   const supabase = await getSupabaseServerClient();
 
-  const nextParam = searchParams?.next;
-  const next =
-    sanitizeInternalPath(
-      nextParam,
-    );
+  const next = await billingReturnPath(searchParams);
 
   const {
     data: { user },
